@@ -7,7 +7,7 @@
       "id": "edge_length_loops",
       "name": "Edge Length Loops",
       "tagline": "Set the length of all edges between two loops",
-      "version": "1.2.0",
+      "version": "1.3.0",
       "type": "add-on",
       "maintainer": "Lucas",
       "license": [
@@ -18,9 +18,9 @@
         "Mesh",
         "Modeling"
       ],
-      "archive_url": "./edge_length_loops-1.2.0.zip",
-      "archive_size": 18680,
-      "archive_hash": "sha256:a8cda68c7487d7d4d5576c68e98f257ab49e244462c9414a1afc2faabda53c4d"
+      "archive_url": "./edge_length_loops-1.3.0.zip",
+      "archive_size": 20387,
+      "archive_hash": "sha256:b52fa7cb76226d5e2976cc702f78042cda2c8870c528d5f199a38cbbf096a1e9"
     }
   ]
 }
