@@ -6,9 +6,23 @@ Made for Blender 5.2 LTS or newer.
 
 ## Installation
 
-1. On this page, click **Code > Download ZIP**.
-2. In Blender, open **Edit > Preferences > Get Extensions**, click the arrow in the top right corner and choose **Install from Disk**.
-3. Select the downloaded ZIP file.
+Add this repository to Blender once, and new versions show up as updates:
+
+1. If you installed the add-on from a ZIP file before, uninstall it first.
+2. In Blender, open **Edit > Preferences > Get Extensions > Repositories**, click **+** and choose **Add Remote Repository**.
+3. Paste this URL and confirm:
+
+   ```
+   https://raw.githubusercontent.com/Lucas-ossli/edge_length_loops/extensions/index.json
+   ```
+
+4. Search for **Edge Length Loops** in **Get Extensions** and click **Install**.
+
+When a new version is out, click **Update** in **Get Extensions**. Turn on **Check for Updates on Startup** in the repository settings to be notified.
+
+## Releasing a new version
+
+Raise `version` in `blender_manifest.toml` and push to `main`. GitHub Actions tests the add-on and publishes it. Pushes that keep the same version are tested but not published.
 
 ## Usage
 

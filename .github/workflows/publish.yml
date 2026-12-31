@@ -1,0 +1,66 @@
+# Tests the add-on and, when the version in blender_manifest.toml is new,
+# publishes it to the "extensions" branch, which Blender reads for updates.
+name: Publish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: publish
+
+env:
+  BLENDER: blender-5.2.6-linux-x64
+  BLENDER_SHA256: cb46b4a3f2cb033e4a1813d024ca5b184bd8738194e5aca8e6d313cd8a4cde4e
+  BLENDER_USER_RESOURCES: /tmp/blender-profile
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            libegl1 libgl1 libice6 libsm6 libx11-6 libxfixes3 libxi6 \
+            libxkbcommon0 libxrender1 libxxf86vm1
+          cd /tmp
+          curl -fsSLO "https://download.blender.org/release/Blender5.2/$BLENDER.tar.xz"
+          echo "$BLENDER_SHA256  $BLENDER.tar.xz" | sha256sum --check
+          tar -xf "$BLENDER.tar.xz"
+          echo "/tmp/$BLENDER" >> "$GITHUB_PATH"
+          mkdir -p "$BLENDER_USER_RESOURCES"
+
+      - name: Build and test
+        run: |
+          mkdir /tmp/build
+          blender --factory-startup --command extension build --source-dir . --output-dir /tmp/build
+          blender --background --factory-startup --python-exit-code 1 \
+            --python tests/test_addon.py -- /tmp/build/*.zip
+
+      - name: Publish new version
+        run: |
+          package=$(basename /tmp/build/*.zip)
+          if git fetch --depth 1 origin extensions; then
+            git worktree add -B extensions /tmp/site origin/extensions
+          else
+            git worktree add --orphan -b extensions /tmp/site
+          fi
+          cd /tmp/site
+          if [ -e "$package" ]; then
+            echo "$package is already published. Raise the version to publish an update."
+            exit 0
+          fi
+          rm -f -- *.zip
+          cp "/tmp/build/$package" .
+          blender --factory-startup --command extension server-generate --repo-dir .
+          git config user.name "Lucas-ossli"
+          git config user.email "90059655+Lucas-ossli@users.noreply.github.com"
+          git add -A
+          git commit -m "Publish ${package%.zip}"
+          git push origin extensions
