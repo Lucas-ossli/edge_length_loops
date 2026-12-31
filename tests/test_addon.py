@@ -1,10 +1,10 @@
-"""Testa o addon a partir de um zip instalável.
+"""Test the add-on from an installable zip.
 
     blender --background --factory-startup --python-exit-code 1 \\
-        --python tests/test_addon.py -- edge_length_loops-1.1.0.zip
+        --python tests/test_addon.py -- edge_length_loops-1.2.0.zip
 
-O teste instala o addon no perfil do Blender em uso. Para não mexer no seu,
-aponte a variável BLENDER_USER_RESOURCES para uma pasta vazia.
+The test installs the add-on into the active Blender profile. To leave yours
+untouched, point the BLENDER_USER_RESOURCES variable to an empty folder.
 """
 import bpy, bmesh, math, os, sys
 from mathutils import Matrix, Vector, Euler
@@ -34,7 +34,7 @@ def run(name,tops,bots,M=Matrix(),closed=False,tri=False,L=2,d='AUTO',expect=Non
     try:
         r=bpy.ops.mesh.edge_length_apply(length=L,direction=d,measure=m); msg=None
     except RuntimeError as e: msg=str(e).strip()
-    if err: assert msg and err in msg,(name,msg); print('ok erro:',msg)
+    if err: assert msg and err in msg,(name,msg); print('ok error:',msg)
     else:
         assert not msg,(name,msg)
     bpy.ops.mesh.edge_length_show_start()
@@ -52,31 +52,66 @@ def run(name,tops,bots,M=Matrix(),closed=False,tri=False,L=2,d='AUTO',expect=Non
         print('ok',name)
     return o
 X=[Vector((i-6,0,0)) for i in range(13)]
-run('imagem vista topo',X,[Vector((p.x+s,-l,0)) for p,l,s in zip(X,D,S)],expect=(0,-1,0))
-run('imagem vista frente',X,[Vector((p.x+s,0,-l)) for p,l,s in zip(X,D,S)],expect=(0,0,-1),L=.5)
-run('eixo Z',X,[Vector((p.x+s,.1,-l)) for p,l,s in zip(X,D,S)],expect=(0,0,-1),d='Z')
-run('triangulada',X,[Vector((p.x+s,-l,0)) for p,l,s in zip(X,D,S)],expect=(0,-1,0),tri=True)
+run('strip top view',X,[Vector((p.x+s,-l,0)) for p,l,s in zip(X,D,S)],expect=(0,-1,0))
+run('strip front view',X,[Vector((p.x+s,0,-l)) for p,l,s in zip(X,D,S)],expect=(0,0,-1),L=.5)
+run('Z axis',X,[Vector((p.x+s,.1,-l)) for p,l,s in zip(X,D,S)],expect=(0,0,-1),d='Z')
+run('triangulated',X,[Vector((p.x+s,-l,0)) for p,l,s in zip(X,D,S)],expect=(0,-1,0),tri=True)
 M=Matrix.LocRotScale(Vector((3,1,2)),Euler((0,0,math.pi/2)),Vector((2,3,.5)))
-for m in ('LOCAL','GLOBAL'): run('rotacao+escala '+m,m=m,tops=X,bots=[Vector((p.x+s,-l,0)) for p,l,s in zip(X,D,S)],M=M,expect=(1,0,0))
-for m in ('LOCAL','GLOBAL'): run('escala 1/7.02 '+m,X,[Vector((p.x+s,-l,0)) for p,l,s in zip(X,D,S)],M=Matrix.Scale(1/7.02,4),L=1,m=m,expect=(0,-1,0))
+for m in ('LOCAL','GLOBAL'): run('rotation+scale '+m,m=m,tops=X,bots=[Vector((p.x+s,-l,0)) for p,l,s in zip(X,D,S)],M=M,expect=(1,0,0))
+for m in ('LOCAL','GLOBAL'): run('scale 1/7.02 '+m,X,[Vector((p.x+s,-l,0)) for p,l,s in zip(X,D,S)],M=Matrix.Scale(1/7.02,4),L=1,m=m,expect=(0,-1,0))
 C=[Vector((math.cos(a),math.sin(a),0)) for a in [i*math.tau/12 for i in range(12)]]
-run('cilindro',C,[p*1.2+Vector((0,0,-l)) for p,l in zip(C,D)],closed=True,expect=(0,0,-1))
+run('cylinder',C,[p*1.2+Vector((0,0,-l)) for p,l in zip(C,D)],closed=True,expect=(0,0,-1))
 A=C[:7]
-run('arco parede',A,[p*1.1+Vector((0,0,-l)) for p,l in zip(A,D)],expect=(0,0,-1))
-run('arco plano',A,[p+Vector((.1,-3-l,0)) for p,l in zip(A,D)],expect=(0,-1,0))
+run('arc wall',A,[p*1.1+Vector((0,0,-l)) for p,l in zip(A,D)],expect=(0,0,-1))
+run('flat arc',A,[p+Vector((.1,-3-l,0)) for p,l in zip(A,D)],expect=(0,-1,0))
 B=[p+Vector((0,-1,0)) for p in X]
-run('contagem',X,B,mut=range(13,20),err='mesma quantidade')
-run('eixo errado',X,B,d='Z',err='eixo Z')
-run('anel plano',C,[p*2 for p in C],closed=True,err='lado definido')
-# seguir os edges: cada edge mantém a própria direção
+run('count',X,B,mut=range(13,20),err='same number')
+run('wrong axis',X,B,d='Z',err='Z axis')
+run('flat ring',C,[p*2 for p in C],closed=True,err='clear side')
+# follow edges: each edge keeps its own direction
 bots=[Vector((p.x+s,-l,l*.3)) for p,l,s in zip(X,D,S)]
-for tri in (False,True): run('seguir edges tri=%s'%tri,X,bots,d='EDGE',tri=tri)
-run('seguir edges encurta',X,bots,d='EDGE',L=.5)
-for m in ('LOCAL','GLOBAL'): run('seguir edges rotacao+escala '+m,X,bots,M=M,d='EDGE',m=m)
-run('seguir edges cone',C,[p*1.2+Vector((0,0,-l)) for p,l in zip(C,D)],closed=True,d='EDGE')
-run('seguir edges anel plano',C,[p*2 for p in C],closed=True,d='EDGE')
-run('seguir edges zero',X,[X[0]]+B[1:],d='EDGE',err='comprimento zero')
-# painel com layout falso
+for tri in (False,True): run('follow edges tri=%s'%tri,X,bots,d='EDGE',tri=tri)
+run('follow edges shorten',X,bots,d='EDGE',L=.5)
+for m in ('LOCAL','GLOBAL'): run('follow edges rotation+scale '+m,X,bots,M=M,d='EDGE',m=m)
+run('follow edges cone',C,[p*1.2+Vector((0,0,-l)) for p,l in zip(C,D)],closed=True,d='EDGE')
+run('follow edges flat ring',C,[p*2 for p in C],closed=True,d='EDGE')
+run('follow edges zero',X,[X[0]]+B[1:],d='EDGE',err='zero length')
+# angle: applied twice, to make sure it does not add up
+def angle(name,tops,bots,g,want,closed=False,M=Matrix(),m='LOCAL',tri=False,L=2):
+    o=run(name+' base',tops,bots,M=M,closed=closed,tri=tri,L=L,d='EDGE',m=m)
+    n=len(tops); me=o.data
+    for i in range(n): me.vertices[n+i].co=bots[i]
+    bpy.ops.object.mode_set(mode='EDIT')
+    for attempt in range(2):
+        bm=bmesh.from_edit_mesh(me)
+        for v in bm.verts: v.select=v.index>=n
+        bm.select_flush(True)
+        assert bpy.ops.mesh.edge_length_apply(length=L,direction='ANGLE',angle=math.radians(g),measure=m)=={'FINISHED'}
+        bm=bmesh.from_edit_mesh(me); bm.verts.ensure_lookup_table()
+        for i in range(n):
+            a,b=bm.verts[i].co,bm.verts[n+i].co
+            assert (a-Vector(tops[i])).length<1e-5
+            e=M@b-M@a; got=e.length if m=='GLOBAL' else (b-a).length
+            assert abs(got-L)<1e-4,(name,attempt,i,got)
+            w=want(i) if callable(want) else Vector(want)
+            assert (e.normalized()-w).length<2e-3,(name,attempt,i,e.normalized(),w)
+    bpy.ops.object.mode_set(mode='OBJECT'); print('ok',name)
+flat=[Vector((p.x+s,-l,0)) for p,l,s in zip(X,D,S)]
+sn=lambda g: math.sin(math.radians(g)); cs=lambda g: math.cos(math.radians(g))
+for g in (0,30,-45,80): angle('angle strip %d'%g,X,flat,g,(sn(g),-cs(g),0))
+angle('angle reversed order',X[::-1],flat[::-1],30,(.5,-cs(30),0))
+angle('angle triangulated',X,flat,30,(.5,-cs(30),0),tri=True)
+angle('angle front',X,[Vector((p.x,0,p.y)) for p in flat],30,(.5,0,-cs(30)))
+for m in ('LOCAL','GLOBAL'): angle('angle rotation+scale '+m,X,flat,30,(cs(30),.5,0),M=M,m=m)
+cil=[p*1.2+Vector((0,0,-l)) for p,l in zip(C,D)]
+for g in (0,30,-20): angle('angle cylinder %d'%g,C,cil,g,lambda i: C[i]*sn(g)+Vector((0,0,-cs(g))),closed=True)
+angle('angle arc wall',A,[p*1.1+Vector((0,0,-l)) for p,l in zip(A,D)],70,(sn(70),0,-cs(70)))
+angle('angle flat arc',A,[p+Vector((.1,-3-l,0)) for p,l in zip(A,D)],70,(sn(70),-cs(70),0),L=1)
+# numbers stored in files saved with 1.0.2
+items=bpy.context.scene.edge_length_loops.bl_rna.properties['direction'].enum_items
+assert [items[k].value for k in ('AUTO','X','Y','Z')]==[0,1,2,3]
+bpy.context.scene.edge_length_loops.direction='ANGLE'
+# panel with a fake layout
 class Fake:
     def __getattr__(s,n): return lambda *a,**k: Fake()
     def prop(s,data,name,**k): assert name in data.bl_rna.properties
@@ -85,6 +120,6 @@ import types
 P=bpy.types.VIEW3D_PT_edge_length_loops; assert P.bl_category=="Edit"
 bpy.context.object.scale=(.5,)*3; bpy.context.view_layer.update()
 bpy.ops.object.mode_set(mode='EDIT')
-P.draw(types.SimpleNamespace(layout=Fake()),bpy.context); print('ok painel')
+P.draw(types.SimpleNamespace(layout=Fake()),bpy.context); print('ok panel')
 bpy.ops.object.mode_set(mode='OBJECT')
 print(bpy.ops.preferences.addon_disable(module='bl_ext.user_default.edge_length_loops')); assert not hasattr(bpy.types.Scene,'edge_length_loops')

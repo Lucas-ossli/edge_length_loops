@@ -1,42 +1,46 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Define de uma vez o comprimento de todos os edges que ligam dois loops.
+"""Set the length of all edges connecting two loops at once.
 
-O loop inicial fica parado; cada vértice do outro loop vai para a distância
-pedida do vértice inicial ao qual está ligado, em linha reta (todos os edges
-paralelos) ou seguindo a direção que o próprio edge já tem.
+The start loop stays in place. Each vertex of the other loop moves to the
+requested distance from the start vertex it is connected to: straight (all
+edges parallel), tilted by an angle, or along the direction its edge already has.
 """
+
+from math import cos, radians, sin
 
 import bmesh
 import bpy
 from bpy.props import EnumProperty, FloatProperty, PointerProperty
 from mathutils import Vector
 
-# Camada do mesh que guarda a marcação. Fica no próprio mesh (e não como lista
-# de índices) para continuar certa após undo ou mudanças na topologia.
+# Mesh layer that stores the mark. It lives in the mesh itself (not as a list of
+# indices) so it stays correct after undo or topology changes.
 START_LAYER = "edge_length_loops_start"
 
+# The number identifies the option in saved .blend files: do not change it.
 DIRECTIONS = (
-    ("AUTO", "Automática", "Perpendicular ao loop inicial, no sentido do outro loop"),
-    ("EDGE", "Seguir os edges", "Cada vértice continua na direção que o edge dele já tem, mantendo a inclinação"),
-    ("X", "X", "Eixo X global, no sentido do outro loop"),
-    ("Y", "Y", "Eixo Y global, no sentido do outro loop"),
-    ("Z", "Z", "Eixo Z global, no sentido do outro loop"),
+    ("AUTO", "Automatic", "Perpendicular to the start loop, towards the other loop", "NONE", 0),
+    ("EDGE", "Follow Edges", "Each vertex keeps the direction its edge already has, preserving the slant", "NONE", 4),
+    ("ANGLE", "Angle", "Straight, but tilted by the chosen angle around each start vertex", "NONE", 5),
+    ("X", "X", "Global X axis, towards the other loop", "NONE", 1),
+    ("Y", "Y", "Global Y axis, towards the other loop", "NONE", 2),
+    ("Z", "Z", "Global Z axis, towards the other loop", "NONE", 3),
 )
 MEASURES = (
-    ("LOCAL", "Local", "Igual ao Edge Length do Blender com N > Item em Local (ignora a escala do objeto)"),
-    ("GLOBAL", "Global", "Tamanho real na cena, igual ao Edge Length com N > Item em Global"),
+    ("LOCAL", "Local", "Same as Blender's Edge Length with N > Item set to Local (ignores object scale)"),
+    ("GLOBAL", "Global", "Actual size in the scene, same as Edge Length with N > Item set to Global"),
 )
 AXES = {"X": Vector((1, 0, 0)), "Y": Vector((0, 1, 0)), "Z": Vector((0, 0, 1))}
 
 
 class LoopError(Exception):
-    """Problema na seleção, com mensagem para mostrar ao usuário."""
+    """Selection problem, with a message to show to the user."""
 
 
 def length_property():
     return FloatProperty(
         name="Length",
-        description="Comprimento de cada edge entre os dois loops",
+        description="Length of each edge between the two loops",
         default=2.0,
         min=0.0001,
         soft_max=100.0,
@@ -48,28 +52,46 @@ def length_property():
 
 def direction_property():
     return EnumProperty(
-        name="Direção",
-        description="Para que lado o outro loop se move",
+        name="Direction",
+        description="Which way the other loop moves",
         items=DIRECTIONS,
         default="AUTO",
     )
 
 
+def angle_property():
+    # Up to 89°: at 90° the other loop would lie on the same line as the start loop.
+    return FloatProperty(
+        name="Angle",
+        description=(
+            "Used by the Angle direction. 0° is straight. Positive tilts towards the "
+            "positive side of the axis along the loop; closed loops open outwards"
+        ),
+        default=0.0,
+        min=radians(-89),
+        max=radians(89),
+        precision=2,
+        step=100,
+        subtype="ANGLE",
+        unit="ROTATION",
+    )
+
+
 def measure_property():
     return EnumProperty(
-        name="Medida",
-        description="Como medir o Length quando o objeto tem escala diferente de 1",
+        name="Measure",
+        description="How to measure the Length when the object scale is not 1",
         items=MEASURES,
         default="LOCAL",
     )
 
 
 def pair_vertices(start, end):
-    """Devolve [(vértice inicial, vértice do outro loop)] ligados por um edge."""
+    """Return [(start vertex, other loop vertex)] connected by an edge."""
     if len(start) != len(end):
         raise LoopError(
-            f"Os loops precisam ter a mesma quantidade de vértices "
-            f"(início: {len(start)}, selecionado: {len(end)})"
+            f"Both loops need the same number of vertices "
+            f"(start: {len(start)}, selected: {len(end)})"
         )
     start_set = set(start)
     options = {
@@ -77,11 +99,11 @@ def pair_vertices(start, end):
     }
     if not all(options.values()):
         raise LoopError(
-            "Há vértices sem edge direto até o loop inicial. "
-            "Selecione o loop vizinho ao inicial"
+            "Some vertices have no direct edge to the start loop. "
+            "Select the loop next to it"
         )
-    # Numa faixa triangulada as diagonais dão mais de uma opção: resolve
-    # primeiro quem só tem uma e elimina essa opção dos demais.
+    # In a triangulated strip, diagonals give more than one option: solve the
+    # vertices with a single option first and remove it from the others.
     users = {}
     for v, tops in options.items():
         for top in tops:
@@ -93,7 +115,7 @@ def pair_vertices(start, end):
         if v in pairs:
             continue
         if not options[v]:
-            raise LoopError("Dois vértices estão ligados ao mesmo vértice inicial")
+            raise LoopError("Two vertices are connected to the same start vertex")
         top = next(iter(options[v]))
         pairs[v] = top
         for other in users[top]:
@@ -103,29 +125,29 @@ def pair_vertices(start, end):
                     ready.append(other)
     if len(pairs) != len(end):
         raise LoopError(
-            "Há vértices ligados a mais de um vértice inicial (diagonais). "
-            "Não dá para saber qual edge ajustar"
+            "Some vertices are connected to more than one start vertex (diagonals). "
+            "Cannot tell which edge to adjust"
         )
     return [(top, v) for v, top in pairs.items()]
 
 
-def auto_direction(tops, mean):
-    """Direção perpendicular ao loop inicial, apontando para o outro loop."""
+def auto_direction(tops, mean, fallback=None):
+    """Direction perpendicular to the start loop, pointing to the other loop."""
     center = sum(tops, Vector()) / len(tops)
     spokes = [p - center for p in tops]
     far = max(spokes, key=lambda s: s.length_squared)
     size = far.length
-    fallback = max(AXES.values(), key=lambda a: abs(mean.dot(a)))
+    fallback = fallback or max(AXES.values(), key=lambda a: abs(mean.dot(a)))
     if size < 1e-9:
         return fallback
     line = far / size
 
-    # Loop reto: remove da média a parte que corre ao longo dele.
+    # Straight loop: remove the part of the mean that runs along it.
     if all((s - line * s.dot(line)).length < size * 1e-3 for s in spokes):
         across = mean - line * mean.dot(line)
         return across if across.length > mean.length * 1e-3 else fallback
 
-    # Loop plano (anel, arco): usa a normal, se o outro loop está desse lado.
+    # Flat loop (ring, arc): use its normal if the other loop is on that side.
     side = max((line.cross(s) for s in spokes), key=lambda c: c.length_squared)
     normal = side.normalized()
     if all(abs(s.dot(normal)) < size * 1e-3 for s in spokes):
@@ -134,26 +156,31 @@ def auto_direction(tops, mean):
     return fallback
 
 
-def find_direction(mode, tops, ends):
+def mean_edge(tops, ends):
     mean = sum((b - a for a, b in zip(tops, ends)), Vector()) / len(tops)
     spread = max((b - a).length for a, b in zip(tops, ends))
     if mean.length <= spread * 1e-3:
         raise LoopError(
-            "O outro loop não está de um lado definido do inicial. "
-            "Use a direção Seguir os edges"
+            "The other loop is not on a clear side of the start loop. "
+            "Use the Follow Edges direction"
         )
+    return mean
+
+
+def find_direction(mode, tops, ends):
+    mean = mean_edge(tops, ends)
     direction = auto_direction(tops, mean) if mode == "AUTO" else AXES[mode].copy()
     side = mean.dot(direction.normalized())
     if abs(side) <= mean.length * 1e-3:
-        raise LoopError(f"Os loops não estão separados no eixo {mode}. Escolha outra direção")
+        raise LoopError(f"The loops are not separated along the {mode} axis. Choose another direction")
     return direction.normalized() * (1 if side > 0 else -1)
 
 
 def straight_steps(matrix, pairs, length, mode, measure):
-    """Mesmo deslocamento para todos: os edges ficam retos e paralelos."""
+    """Same offset for all: edges become straight and parallel."""
     tops = [matrix @ top.co for top, _ in pairs]
     direction = find_direction(mode, tops, [matrix @ v.co for _, v in pairs])
-    # A direção é reta na cena; o comprimento é medido no espaço escolhido.
+    # The direction is straight in the scene; the length uses the chosen space.
     step = matrix.to_3x3().inverted() @ direction
     if measure == "LOCAL":
         step.normalize()
@@ -161,7 +188,7 @@ def straight_steps(matrix, pairs, length, mode, measure):
 
 
 def edge_steps(matrix, pairs, length, measure):
-    """Um deslocamento por vértice, na direção que o edge dele já tem."""
+    """One offset per vertex, in the direction its edge already has."""
     to_scene = matrix.to_3x3()
     steps = []
     for top, v in pairs:
@@ -169,28 +196,81 @@ def edge_steps(matrix, pairs, length, measure):
         size = (edge if measure == "LOCAL" else to_scene @ edge).length
         if size < 1e-7:
             raise LoopError(
-                "Há edges com comprimento zero, sem direção para seguir. "
-                "Escolha outra direção"
+                "Some edges have zero length, so there is no direction to follow. "
+                "Choose another direction"
             )
         steps.append(edge * (length / size))
     return steps
 
 
-def set_lengths(bm, matrix, length, mode, measure):
-    """Move o loop selecionado. Devolve quantos edges foram ajustados."""
+def loop_ends(pairs):
+    """Ends of the start loop, as positions in pairs. Empty if it is closed."""
+    start = {top for top, _ in pairs}
+    links = [sum(e.other_vert(top) in start for e in top.link_edges) for top, _ in pairs]
+    ends = [i for i, count in enumerate(links) if count < 2]
+    if len(ends) not in (0, 2):
+        raise LoopError("The Angle direction needs a continuous start loop")
+    return ends
+
+
+def angle_steps(matrix, pairs, length, angle, measure):
+    """Straight edges tilted by the angle, rotating around the start vertex."""
+    tops = [matrix @ top.co for top, _ in pairs]
+    mean = mean_edge(tops, [matrix @ v.co for _, v in pairs])
+    ends = loop_ends(pairs)
+    if ends:
+        # Open loop: all edges tilt together, along the line between its ends.
+        # Removing that part from the mean keeps 0° independent of the current
+        # tilt, so applying again does not add up the angles.
+        along = (tops[ends[1]] - tops[ends[0]]).normalized()
+        if max(along, key=abs) < 0:
+            along.negate()
+        across = mean - along * mean.dot(along)
+        if across.length <= mean.length * 1e-3:
+            raise LoopError("The other loop is on the same line as the start loop, so the angle is undefined")
+        direction = auto_direction(tops, across, across).normalized()
+        if direction.dot(across) < 0:
+            direction.negate()
+        sides = [along] * len(pairs)
+    else:
+        # Closed loop: each vertex tilts away from the center.
+        direction = find_direction("AUTO", tops, [matrix @ v.co for _, v in pairs])
+        center = sum(tops, Vector()) / len(tops)
+        sides = []
+        for top in tops:
+            spoke = top - center
+            side = spoke - direction * spoke.dot(direction)
+            if side.length <= spoke.length * 1e-3:
+                raise LoopError("Cannot tell which way to tilt this loop")
+            sides.append(side.normalized())
+
+    to_local = matrix.to_3x3().inverted()
+    steps = []
+    for side in sides:
+        step = to_local @ (direction * cos(angle) + side * sin(angle))
+        if measure == "LOCAL":
+            step.normalize()
+        steps.append(step * length)
+    return steps
+
+
+def set_lengths(bm, matrix, length, mode, measure, angle=0.0):
+    """Move the selected loop. Return how many edges were adjusted."""
     layer = bm.verts.layers.int.get(START_LAYER)
     start = [v for v in bm.verts if v[layer]] if layer else []
     if not start:
-        raise LoopError("Defina o loop inicial primeiro")
+        raise LoopError("Set the start loop first")
     end = [v for v in bm.verts if v.select and not v[layer]]
     if not end:
-        raise LoopError("Selecione o loop que será ajustado")
+        raise LoopError("Select the loop to adjust")
     if abs(matrix.determinant()) < 1e-12:
-        raise LoopError("O objeto tem escala zero em algum eixo")
+        raise LoopError("The object has zero scale on some axis")
 
     pairs = pair_vertices(start, end)
     if mode == "EDGE":
         steps = edge_steps(matrix, pairs, length, measure)
+    elif mode == "ANGLE":
+        steps = angle_steps(matrix, pairs, length, angle, measure)
     else:
         steps = straight_steps(matrix, pairs, length, mode, measure)
     for (top, v), step in zip(pairs, steps):
@@ -208,14 +288,14 @@ class EditMeshOperator:
 
 class MESH_OT_edge_length_mark_start(EditMeshOperator, bpy.types.Operator):
     bl_idname = "mesh.edge_length_mark_start"
-    bl_label = "Definir início"
-    bl_description = "Marca os vértices selecionados como loop inicial (não se move)"
+    bl_label = "Set Start"
+    bl_description = "Mark the selected vertices as the start loop (it does not move)"
 
     def execute(self, context):
         mesh = context.edit_object.data
         bm = bmesh.from_edit_mesh(mesh)
         if not any(v.select for v in bm.verts):
-            self.report({"ERROR"}, "Selecione o loop inicial")
+            self.report({"ERROR"}, "Select the start loop")
             return {"CANCELLED"}
         layer = bm.verts.layers.int.get(START_LAYER) or bm.verts.layers.int.new(START_LAYER)
         count = 0
@@ -223,21 +303,21 @@ class MESH_OT_edge_length_mark_start(EditMeshOperator, bpy.types.Operator):
             v[layer] = int(v.select)
             count += v.select
         bmesh.update_edit_mesh(mesh, loop_triangles=False, destructive=False)
-        self.report({"INFO"}, f"Loop inicial definido: {count} vértices")
+        self.report({"INFO"}, f"Start loop set: {count} vertices")
         return {"FINISHED"}
 
 
 class MESH_OT_edge_length_show_start(EditMeshOperator, bpy.types.Operator):
     bl_idname = "mesh.edge_length_show_start"
-    bl_label = "Mostrar início"
-    bl_description = "Seleciona o loop marcado como inicial"
+    bl_label = "Show Start"
+    bl_description = "Select the loop marked as start"
 
     def execute(self, context):
         mesh = context.edit_object.data
         bm = bmesh.from_edit_mesh(mesh)
         layer = bm.verts.layers.int.get(START_LAYER)
         if not layer:
-            self.report({"ERROR"}, "Nenhum loop inicial definido")
+            self.report({"ERROR"}, "No start loop set")
             return {"CANCELLED"}
         for elements in (bm.faces, bm.edges, bm.verts):
             for element in elements:
@@ -254,11 +334,12 @@ class MESH_OT_edge_length_show_start(EditMeshOperator, bpy.types.Operator):
 
 class MESH_OT_edge_length_apply(EditMeshOperator, bpy.types.Operator):
     bl_idname = "mesh.edge_length_apply"
-    bl_label = "Aplicar Length"
-    bl_description = "Ajusta o loop selecionado para que todos os edges até o início tenham o Length"
+    bl_label = "Apply Length"
+    bl_description = "Adjust the selected loop so that all edges to the start loop have the Length"
 
     length: length_property()
     direction: direction_property()
+    angle: angle_property()
     measure: measure_property()
 
     def invoke(self, context, event):
@@ -266,6 +347,7 @@ class MESH_OT_edge_length_apply(EditMeshOperator, bpy.types.Operator):
         self.length = settings.length
         self.direction = settings.direction
         self.measure = settings.measure
+        self.angle = settings.angle
         return self.execute(context)
 
     def execute(self, context):
@@ -273,19 +355,19 @@ class MESH_OT_edge_length_apply(EditMeshOperator, bpy.types.Operator):
         bm = bmesh.from_edit_mesh(obj.data)
         try:
             count = set_lengths(
-                bm, obj.matrix_world, self.length, self.direction, self.measure
+                bm, obj.matrix_world, self.length, self.direction, self.measure, self.angle
             )
         except LoopError as error:
             self.report({"ERROR"}, str(error))
             return {"CANCELLED"}
         bm.normal_update()
         bmesh.update_edit_mesh(obj.data, destructive=False)
-        self.report({"INFO"}, f"{count} edges ajustados")
+        self.report({"INFO"}, f"{count} edges adjusted")
         return {"FINISHED"}
 
 
 class VIEW3D_PT_edge_length_loops(bpy.types.Panel):
-    bl_label = "Comprimento entre Loops"
+    bl_label = "Edge Length Loops"
     bl_space_type = "VIEW_3D"
     bl_region_type = "UI"
     bl_category = "Edit"
@@ -299,7 +381,7 @@ class VIEW3D_PT_edge_length_loops(bpy.types.Panel):
         marked = bm.verts.layers.int.get(START_LAYER) is not None
 
         col = layout.column(align=True)
-        col.label(text="1. Selecione o loop de cima")
+        col.label(text="1. Select the top loop")
         col.operator("mesh.edge_length_mark_start", icon="PINNED")
         row = col.row(align=True)
         row.enabled = marked
@@ -307,12 +389,14 @@ class VIEW3D_PT_edge_length_loops(bpy.types.Panel):
 
         col = layout.column(align=True)
         col.enabled = marked
-        col.label(text="2. Selecione o loop de baixo")
+        col.label(text="2. Select the bottom loop")
         col.prop(settings, "length")
         col.prop(settings, "direction", text="")
-        # Com escala 1 as duas medidas são iguais.
+        if settings.direction == "ANGLE":
+            col.prop(settings, "angle")
+        # At scale 1 both measures are the same.
         if any(abs(s - 1) > 1e-5 for s in obj.matrix_world.to_scale()):
-            col.label(text="Objeto com escala: medir em", icon="INFO")
+            col.label(text="Scaled object: measure in", icon="INFO")
             col.row(align=True).prop(settings, "measure", expand=True)
         col.operator("mesh.edge_length_apply", icon="CHECKMARK")
 
@@ -320,6 +404,7 @@ class VIEW3D_PT_edge_length_loops(bpy.types.Panel):
 class EdgeLengthLoopsSettings(bpy.types.PropertyGroup):
     length: length_property()
     direction: direction_property()
+    angle: angle_property()
     measure: measure_property()
 
 

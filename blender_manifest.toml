@@ -1,8 +1,8 @@
 schema_version = "1.0.0"
 id = "edge_length_loops"
-version = "1.1.0"
-name = "Comprimento entre Loops"
-tagline = "Define o comprimento de todos os edges entre dois loops"
+version = "1.2.0"
+name = "Edge Length Loops"
+tagline = "Set the length of all edges between two loops"
 maintainer = "Lucas"
 type = "add-on"
 tags = ["Mesh", "Modeling"]

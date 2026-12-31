@@ -1,39 +1,40 @@
-# Comprimento entre Loops
+# Edge Length Loops
 
-Addon para Blender que define de uma vez o comprimento de todos os edges que ligam dois loops.
+Blender add-on that sets the length of all edges connecting two loops at once.
 
-Feito para o Blender 5.2 LTS ou mais novo.
+Made for Blender 5.2 LTS or newer.
 
-## Instalação
+## Installation
 
-1. Nesta página, clique em **Code > Download ZIP**.
-2. No Blender, abra **Edit > Preferences > Get Extensions**, clique na seta no canto superior direito e escolha **Install from Disk**.
-3. Selecione o arquivo ZIP baixado.
+1. On this page, click **Code > Download ZIP**.
+2. In Blender, open **Edit > Preferences > Get Extensions**, click the arrow in the top right corner and choose **Install from Disk**.
+3. Select the downloaded ZIP file.
 
-## Como usar
+## Usage
 
-O painel fica em **N > Edit > Comprimento entre Loops**, no Edit Mode.
+The panel is in **N > Edit > Edge Length Loops**, in Edit Mode.
 
-1. Selecione o loop de cima e clique em **Definir início**. Esse loop não se move.
-2. Selecione o loop de baixo, escolha o **Length** e a direção, e clique em **Aplicar Length**.
+1. Select the top loop and click **Set Start**. This loop never moves.
+2. Select the bottom loop, choose the **Length** and the direction, and click **Apply Length**.
 
-Os dois loops precisam ter a mesma quantidade de vértices e estar ligados por edges diretos.
+Both loops need the same number of vertices and must be connected by direct edges.
 
-### Direção
+### Direction
 
-| Opção | O que faz |
+| Option | What it does |
 | --- | --- |
-| Automática | Edges retos e paralelos, perpendiculares ao loop inicial |
-| Seguir os edges | Cada vértice continua na direção que o edge dele já tem, mantendo a inclinação |
-| X, Y, Z | Edges retos no eixo global escolhido |
+| Automatic | Straight, parallel edges, perpendicular to the start loop |
+| Follow Edges | Each vertex keeps the direction its edge already has, preserving the slant |
+| Angle | Edges tilted by the chosen angle, rotating around each start vertex. 0° is straight. Positive tilts towards the positive side of the axis along the loop (for example, +X); closed loops open outwards |
+| X, Y, Z | Straight edges along the chosen global axis |
 
-### Medida
+### Measure
 
-Aparece quando o objeto tem escala diferente de 1.
+Shown when the object scale is not 1.
 
-- **Local**: igual ao Edge Length do Blender com N > Item em Local.
-- **Global**: tamanho real na cena.
+- **Local**: same as Blender's Edge Length with N > Item set to Local.
+- **Global**: actual size in the scene.
 
-## Licença
+## License
 
-GPL-3.0-or-later. Veja [LICENSE](LICENSE).
+GPL-3.0-or-later. See [LICENSE](LICENSE).
