@@ -39,8 +39,10 @@ Both loops need the same number of vertices and must be connected by direct edge
 | --- | --- |
 | Automatic | Straight, parallel edges, perpendicular to the start loop |
 | Follow Edges | Each vertex keeps the direction its edge already has, preserving the slant |
-| Angle | Edges tilted by the chosen angle, rotating around each start vertex. 0° is straight. Positive tilts towards the positive side of the axis along the loop (for example, +X); closed loops open outwards |
+| Angle | Each edge tilts outwards from its own start vertex, perpendicular to the loop at that point, like Alt+S. 0° is straight, positive goes out and negative goes in |
 | X, Y, Z | Straight edges along the chosen global axis |
+
+In the Angle direction, "out" is the side away from Blender's **Pivot Point** (Median Point, 3D Cursor, Active Element or Bounding Box Center, measured on the start loop). The whole loop uses the same side. With Individual Origins, or when the pivot does not define a side, such as on a straight loop, the mesh normals decide.
 
 ### Measure
 

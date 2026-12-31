@@ -1,7 +1,7 @@
 """Test the add-on from an installable zip.
 
     blender --background --factory-startup --python-exit-code 1 \\
-        --python tests/test_addon.py -- edge_length_loops-1.2.0.zip
+        --python tests/test_addon.py -- edge_length_loops-1.3.0.zip
 
 The test installs the add-on into the active Blender profile. To leave yours
 untouched, point the BLENDER_USER_RESOURCES variable to an empty folder.
@@ -76,37 +76,74 @@ for m in ('LOCAL','GLOBAL'): run('follow edges rotation+scale '+m,X,bots,M=M,d='
 run('follow edges cone',C,[p*1.2+Vector((0,0,-l)) for p,l in zip(C,D)],closed=True,d='EDGE')
 run('follow edges flat ring',C,[p*2 for p in C],closed=True,d='EDGE')
 run('follow edges zero',X,[X[0]]+B[1:],d='EDGE',err='zero length')
-# angle: applied twice, to make sure it does not add up
-def angle(name,tops,bots,g,want,closed=False,M=Matrix(),m='LOCAL',tri=False,L=2):
+# angle: applied at 50 and then at the wanted angle, to make sure it does not add up
+TS=bpy.context.scene.tool_settings; CUR=bpy.context.scene.cursor
+sn=lambda g: math.sin(math.radians(g)); cs=lambda g: math.cos(math.radians(g))
+def tilt(name,tops,bots,g,base,out,closed=False,M=Matrix(),m='LOCAL',tri=False,L=2,pivot='MEDIAN_POINT',cursor=(0,0,0),active=None):
+    """base(i), out(i): expected scene directions at 0 and 90 degrees."""
+    TS.transform_pivot_point=pivot; CUR.location=cursor
     o=run(name+' base',tops,bots,M=M,closed=closed,tri=tri,L=L,d='EDGE',m=m)
     n=len(tops); me=o.data
     for i in range(n): me.vertices[n+i].co=bots[i]
     bpy.ops.object.mode_set(mode='EDIT')
-    for attempt in range(2):
-        bm=bmesh.from_edit_mesh(me)
+    for a in (50,g,g):
+        bm=bmesh.from_edit_mesh(me); bm.verts.ensure_lookup_table()
         for v in bm.verts: v.select=v.index>=n
-        bm.select_flush(True)
-        assert bpy.ops.mesh.edge_length_apply(length=L,direction='ANGLE',angle=math.radians(g),measure=m)=={'FINISHED'}
+        bm.select_flush(True); bm.select_history.clear()
+        if active is not None: bm.select_history.add(bm.verts[n+active])
+        assert bpy.ops.mesh.edge_length_apply(length=L,direction='ANGLE',angle=math.radians(a),measure=m)=={'FINISHED'}
         bm=bmesh.from_edit_mesh(me); bm.verts.ensure_lookup_table()
         for i in range(n):
-            a,b=bm.verts[i].co,bm.verts[n+i].co
-            assert (a-Vector(tops[i])).length<1e-5
-            e=M@b-M@a; got=e.length if m=='GLOBAL' else (b-a).length
-            assert abs(got-L)<1e-4,(name,attempt,i,got)
-            w=want(i) if callable(want) else Vector(want)
-            assert (e.normalized()-w).length<2e-3,(name,attempt,i,e.normalized(),w)
+            p,q=bm.verts[i].co,bm.verts[n+i].co
+            assert (p-Vector(tops[i])).length<1e-5
+            e=M@q-M@p; got=e.length if m=='GLOBAL' else (q-p).length
+            assert abs(got-L)<1e-4,(name,a,i,got)
+            w=Vector(base(i))*cs(a)+Vector(out(i))*sn(a)
+            assert (e.normalized()-w).length<3e-3,(name,a,i,e.normalized(),w)
     bpy.ops.object.mode_set(mode='OBJECT'); print('ok',name)
+def tan(P,i,closed=False):
+    n=len(P); s=lambda a: (P[(a+1)%n]-P[a%n]).normalized()
+    if closed: return (s(i-1)+s(i)).normalized()
+    return (s(max(i-1,0))+s(min(i,n-2))).normalized()
+Z=Vector((0,0,1)); down=lambda i: -Z
 flat=[Vector((p.x+s,-l,0)) for p,l,s in zip(X,D,S)]
-sn=lambda g: math.sin(math.radians(g)); cs=lambda g: math.cos(math.radians(g))
-for g in (0,30,-45,80): angle('angle strip %d'%g,X,flat,g,(sn(g),-cs(g),0))
-angle('angle reversed order',X[::-1],flat[::-1],30,(.5,-cs(30),0))
-angle('angle triangulated',X,flat,30,(.5,-cs(30),0),tri=True)
-angle('angle front',X,[Vector((p.x,0,p.y)) for p in flat],30,(.5,0,-cs(30)))
-for m in ('LOCAL','GLOBAL'): angle('angle rotation+scale '+m,X,flat,30,(cs(30),.5,0),M=M,m=m)
-cil=[p*1.2+Vector((0,0,-l)) for p,l in zip(C,D)]
-for g in (0,30,-20): angle('angle cylinder %d'%g,C,cil,g,lambda i: C[i]*sn(g)+Vector((0,0,-cs(g))),closed=True)
-angle('angle arc wall',A,[p*1.1+Vector((0,0,-l)) for p,l in zip(A,D)],70,(sn(70),0,-cs(70)))
-angle('angle flat arc',A,[p+Vector((.1,-3-l,0)) for p,l in zip(A,D)],70,(sn(70),-cs(70),0),L=1)
+# straight strip: tilts out of its plane, to the side of the mesh normal
+for g in (0,30,-45,85): tilt('angle strip %d'%g,X,flat,g,lambda i:(0,-1,0),down)
+tilt('angle reversed order',X[::-1],flat[::-1],30,lambda i:(0,-1,0),lambda i: Z)
+tilt('angle triangulated',X,flat,30,lambda i:(0,-1,0),down,tri=True)
+tilt('angle strip cursor above',X,flat,30,lambda i:(0,-1,0),down,pivot='CURSOR',cursor=(0,0,5))
+tilt('angle strip cursor below',X,flat,30,lambda i:(0,-1,0),lambda i: Z,pivot='CURSOR',cursor=(0,0,-5))
+for m in ('LOCAL','GLOBAL'): tilt('angle rotation+scale '+m,X,flat,30,lambda i:(1,0,0),down,M=M,m=m)
+# cylinder: opens outwards
+cyl=[p*1.2+Vector((0,0,-l)) for p,l in zip(C,D)]
+for g in (0,30,-20,80): tilt('angle cylinder %d'%g,C,cyl,g,down,lambda i: C[i],closed=True)
+for pv in ('BOUNDING_BOX_CENTER','INDIVIDUAL_ORIGINS'): tilt('angle cylinder '+pv,C[::-1] if pv[0]=='B' else C,cyl[::-1] if pv[0]=='B' else cyl,30,down,(lambda i: C[::-1][i]) if pv[0]=='B' else (lambda i: -C[i]),closed=True,pivot=pv)
+tilt('angle flat ring',C,[p*2 for p in C],30,lambda i: C[i],lambda i: -Z,closed=True,pivot='CURSOR',cursor=(0,0,5))
+# S-shaped wall: each edge follows its own normal and none flips
+W=[Vector((x/3,.5*math.sin(x/2),0)) for x in range(-6,7)]
+wall=[p+Vector((.7*s,.2,-l)) for p,l,s in zip(W,D,S)]
+left=lambda i: Z.cross(tan(W,i))
+right=lambda i: -left(i)
+for g in (0,30,80):
+    tilt('angle S wall cursor right %d'%g,W,wall,g,down,left,pivot='CURSOR',cursor=(0,-9,0))
+    tilt('angle S wall cursor left %d'%g,W,wall,g,down,right,pivot='CURSOR',cursor=(0,9,0))
+tilt('angle S wall active',W,wall,30,down,left,pivot='ACTIVE_ELEMENT',active=3)
+tilt('angle S wall normals',W,wall,30,down,left,pivot='INDIVIDUAL_ORIGINS')
+# S-shaped flat strip: at 0 degrees each edge is perpendicular to the curve
+tilt('angle S flat',W,[p+Vector((.1,-l,0)) for p,l in zip(W,D)],30,right,down,pivot='CURSOR',cursor=(0,0,5))
+# arc wall opens away from its center
+tilt('angle arc wall',A,[p*1.1+Vector((0,0,-l)) for p,l in zip(A,D)],70,down,lambda i: tan(A,i).cross(Z))
+# not flat closed loop
+R=[p+Vector((0,0,.3*math.sin(3*k))) for k,p in enumerate(C)]
+o=run('wavy ring base',R,[p+Vector((0,0,-2)) for p in R],closed=True,d='EDGE')
+TS.transform_pivot_point='MEDIAN_POINT'; bpy.ops.object.mode_set(mode='EDIT')
+bm=bmesh.from_edit_mesh(o.data)
+for v in bm.verts: v.select=v.index>=12
+bm.select_flush(True); bpy.ops.mesh.edge_length_apply(length=1,direction='ANGLE',angle=math.radians(40))
+bm=bmesh.from_edit_mesh(o.data); bm.verts.ensure_lookup_table()
+for i in range(12):
+    e=bm.verts[12+i].co-bm.verts[i].co; assert abs(e.length-1)<1e-4 and e.dot(C[i])>.3 and e.z<0,(i,e)
+bpy.ops.object.mode_set(mode='OBJECT'); print('ok wavy ring')
 # numbers stored in files saved with 1.0.2
 items=bpy.context.scene.edge_length_loops.bl_rna.properties['direction'].enum_items
 assert [items[k].value for k in ('AUTO','X','Y','Z')]==[0,1,2,3]
